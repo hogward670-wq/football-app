@@ -17,6 +17,7 @@ jobs:
       - run: npm install
       - run: mkdir www && cp index.html www/
       - run: npx cap add android
+      - run: mkdir assets && cp icon.png assets/logo.png && npx --yes @capacitor/assets@3 generate --android
       - run: cd android && chmod +x gradlew && ./gradlew assembleDebug
       - uses: actions/upload-artifact@v4
         with:
