@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Football Scorebook</title>
+<meta name="claude:search" content="A football score keeper. Tap to count goals for two teams, save the match to a history list, and download any result as an image. Looks like a stadium scoreboard over a green pitch.">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;700&display=swap" rel="stylesheet">
+<style>
+:root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);--bg:#eef3ee;--card:#fff;--ink:#10241a;--mute:#5d7066;--pitch:#14633c;--gold:#ffd23f}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#0d1a13;--card:#17281f;--ink:#e9f2ec;--mute:#94a89d;color-scheme:dark}}
+:root[data-theme=dark]{--bg:#0d1a13;--card:#17281f;--ink:#e9f2ec;--mute:#94a89d;color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:500 18px 'Barlow Condensed',system-ui,sans-serif}
+main{max-width:520px;margin:auto;padding:16px}
+h1{font-size:30px;margin:4px 0 12px}h2{margin:28px 0 8px}
+.board{display:grid;grid-template-columns:1fr 1fr;gap:2px;background:linear-gradient(#ffffff55,#ffffff55) center/2px 100% no-repeat,repeating-linear-gradient(#14633c 0 40px,#17703f 40px 80px);border-radius:18px;padding:16px 8px;color:#fff;text-align:center}
+.board input{width:92%;background:none;border:0;border-bottom:2px solid #ffffff66;color:#fff;text-align:center;font:700 22px inherit;font-family:inherit}
+.num{font-size:120px;font-weight:700;line-height:1.15;color:var(--gold);font-variant-numeric:tabular-nums}
+button{font:700 18px 'Barlow Condensed',system-ui,sans-serif;border:0;border-radius:10px;padding:10px 14px;cursor:pointer;background:var(--card);color:var(--ink)}
+button:focus-visible,input:focus-visible{outline:3px solid var(--gold)}
+button:disabled{opacity:.5}
+.goal{background:var(--gold);color:#10241a;width:80%}
+.minus{background:#ffffff22;color:#fff;margin-top:8px}
+.row{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}
+#save{flex:1;background:var(--pitch);color:#fff}
+.match{background:var(--card);border-radius:14px;padding:12px;margin-bottom:10px}
+.line{display:grid;grid-template-columns:1fr auto 1fr;gap:12px;align-items:center;font-size:21px;overflow-wrap:anywhere}
+.line span:last-child{text-align:right}
+.line b{font-size:32px;white-space:nowrap}
+.meta{color:var(--mute);font-size:16px;text-align:center}
+.match .row{justify-content:center}.match button{background:var(--bg);font-size:16px}
+#msg{color:var(--mute);min-height:22px;margin-top:6px}
+</style></head><body><main>
+<h1>Football Scorebook</h1>
+<div class="board" id="board"></div>
+<div class="row"><button id="save" disabled>Save match</button><button id="reset">Reset score</button></div>
+<div id="msg" role="status"></div>
+<h2>Match history</h2><div id="list">Loading…</div>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const read=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))||d}catch(e){return d}};
+const write=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v));return true}catch(e){return false}};
+let cur=read('fs-cur',{n:['Home','Away'],s:[0,0]}),matches=[],store=null,downloads=null;
+const el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
+const btn=(x,f,c)=>{const b=el('button',c,x);b.onclick=()=>f(b);return b};
+const say=t=>$('msg').textContent=t;
+const nums=[];
+[0,1].forEach(i=>{
+ const side=el('div'),name=el('input'),num=el('div','num',cur.s[i]);
+ name.value=cur.n[i];name.maxLength=18;name.setAttribute('aria-label','Team '+(i+1)+' name');
+ name.oninput=()=>{cur.n[i]=name.value;write('fs-cur',cur)};
+ const change=d=>{cur.s[i]=Math.max(0,cur.s[i]+d);num.textContent=cur.s[i];write('fs-cur',cur)};
+ side.append(name,num,btn('Goal +1',()=>change(1),'goal'),btn('Undo',()=>change(-1),'minus'));
+ nums.push(num);$('board').append(side);
+});
+function reset(){cur.s=[0,0];nums.forEach(n=>n.textContent=0);write('fs-cur',cur)}
+$('reset').onclick=reset;
+const day=t=>new Date(t).toLocaleString([],{dateStyle:'medium',timeStyle:'short'});
+const result=m=>m.s[0]===m.s[1]?'Draw':m.n[m.s[0]>m.s[1]?0:1]+' won';
+function render(){
+ const list=$('list');list.textContent='';
+ if(!matches.length)list.append(el('div','meta','No matches yet. Play one and tap “Save match”.'));
+ [...matches].sort((a,b)=>b.t-a.t).forEach(m=>{
+  const card=el('div','match'),line=el('div','line'),row=el('div','row');
+  line.append(el('span','',m.n[0]),el('b','',m.s[0]+' – '+m.s[1]),el('span','',m.n[1]));
+  if(downloads)row.append(btn('Download',()=>download(m)));
+  row.append(btn('Delete',async b=>{
+   if(b.textContent==='Delete'){b.textContent='Tap again to delete';return}
+   try{await store.remove(m)}catch(e){say('Couldn’t delete. Please try again.')}
+  }));
+  card.append(line,el('div','meta',result(m)+', '+day(m.t)),row);list.append(card);
+ });
+}
+function download(m){
+ const c=el('canvas');c.width=c.height=1080;const g=c.getContext('2d');
+ for(let y=0;y<1080;y+=135){g.fillStyle=(y/135)%2?'#17703f':'#14633c';g.fillRect(0,y,1080,135)}
+ g.textAlign='center';
+ const put=(t,x,y,size,color,w)=>{g.fillStyle=color;g.font='700 '+size+"px 'Barlow Condensed',sans-serif";g.fillText(t,x,y,w)};
+ put('Full time',540,170,70,'#fff');
+ [0,1].forEach(i=>{const x=i?810:270;put(m.n[i],x,400,80,'#fff',480);put(m.s[i],x,700,300,'#ffd23f',480)});
+ put(result(m),540,870,76,'#fff',980);put(day(m.t),540,970,46,'#cfe3d6');
+ c.toBlob(async blob=>{try{await downloads.save({filename:'match-'+m.id+'.png',data:blob})}catch(e){say('Download didn’t finish. Tap Download to try again.')}},'image/png');
+}
+$('save').onclick=async()=>{
+ const t=Date.now(),m={id:String(t),t,n:cur.n.map((n,i)=>n.trim()||['Home','Away'][i]),s:[...cur.s]};
+ $('save').disabled=true;
+ try{await store.add(m);reset();say('Match saved.')}catch(e){say('Couldn’t save. Your score is still here, so try again.')}
+ $('save').disabled=false;
+};
+function local(){
+ matches=read('fs-matches',[]);
+ const keep=a=>{if(!write('fs-matches',a))throw 0;matches=a;render()};
+ store={add:async m=>keep([...matches,m]),remove:async m=>keep(matches.filter(x=>x.id!==m.id))};
+ $('save').disabled=false;say('History is saved on this device only.');render();
+}
+(async()=>{
+ const use=n=>window.claude?Promise.race([window.claude.use(n),new Promise(r=>setTimeout(r,10000,null))]):null;
+ const P=window.Capacitor&&window.Capacitor.Plugins;
+ if(P&&P.Filesystem&&P.Share)downloads={save:async({filename,data})=>{
+  const b64=await new Promise((ok,no)=>{const r=new FileReader();r.onload=()=>ok(r.result.split(',')[1]);r.onerror=no;r.readAsDataURL(data)});
+  const f=await P.Filesystem.writeFile({path:filename,data:b64,directory:'CACHE'});
+  await P.Share.share({files:[f.uri]});
+ }};
+ try{
+  const [db,user]=await Promise.all([use('db'),use('user')]);
+  if(!db||!user)return local();
+  const path='data/users/'+await user.id();
+  const col=db.collection(path);
+  store={add:m=>db.doc(path+'/'+m.id).set(m),remove:m=>db.doc(path+'/'+m.id).delete()};
+  $('save').disabled=false;
+  col.onSnapshot(q=>{matches=q.docs.map(d=>d.data());render()},()=>{$('list').textContent='Couldn’t load history. Reopen the page to try again.'});
+ }catch(e){local()}
+})();
+</script></body></html>
